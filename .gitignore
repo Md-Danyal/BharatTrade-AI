@@ -5,6 +5,7 @@ __pycache__/
 .env
 data/db/*
 data/raw/*
+data/raw/fyers/
 data/processed/*
 !data/db/.gitkeep
 !data/raw/.gitkeep

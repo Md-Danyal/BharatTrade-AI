@@ -1,95 +1,60 @@
 # BharatTrade AI
 
-Free, local-first Indian equity market research and signal platform. This starter milestone imports **end-of-day NSE equity data** from the public `tejhq/indian-markets` Hugging Face dataset into SQLite and Parquet, validates it, and exposes read-only FastAPI endpoints.
+Local NSE equity research, market-data collection and simulated trading. The application has no broker order execution. All times are Asia/Kolkata.
 
-**This is not a live intraday feed and does not place orders.** The API reports `live_data_available: false` until a separately verified, permitted live feed is implemented.
+## Setup
 
-## Milestone 1 scope
-- Download an annual NSE Parquet file from `tejhq/indian-markets`.
-- Import NSE equity series `EQ`, `BE`, `BZ`.
-- Validate OHLCV rows.
-- Maintain a local SQLite database.
-- Expose health, market status, instruments and daily bars endpoints.
-- Include a small pytest suite.
-
-Source data is end-of-day Bhavcopy-derived data. Review source data terms before redistribution or commercial use:
-- https://github.com/tejhq/tej-bazaar
-- https://huggingface.co/datasets/tejhq/indian-markets
-
-## Requirements
-- Windows 10/11
-- Python 3.12 (recommended)
-- Git
-- Internet connection for the initial public dataset download
-
-## 1. Create the GitHub repository
-On GitHub, create a **Public** repository named `BharatTrade-AI` (Private is also fine). Do not initialize it with README, `.gitignore`, or license.
-
-Extract this ZIP to `D:\Projects\BharatTrade-AI`. Then:
+Use Windows 10/11 and Python 3.12 from the repository directory.
 
 ```powershell
-cd D:\Projects\BharatTrade-AI
-git init
-git branch -M main
-git add .
-git commit -m "chore: initialize BharatTrade AI data foundation"
-git remote add origin https://github.com/YOUR_GITHUB_USERNAME/BharatTrade-AI.git
-git push -u origin main
-```
-Replace `YOUR_GITHUB_USERNAME` with your GitHub username.
-
-## 2. Create the Python environment
-```powershell
-cd D:\Projects\BharatTrade-AI
+cd D:\Agents\bharat-trade-ai
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m app.cli init-db
 ```
 
-If PowerShell blocks activation for this terminal session:
+Existing environments and databases can be reused. Keep your existing .env private. Configure FYERS_APP_ID and FYERS_ACCESS_TOKEN for market data using the existing login workflow. An active data entitlement is required. No paid services are required by the application.
+
+## Run
+
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m streamlit run dashboard.py
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-## 3. Initialize and import
+API documentation is at http://127.0.0.1:8000/docs. The dashboard opens locally. Start the market-data collector in a separate terminal during market hours.
+
 ```powershell
-python -m app.cli init-db
-python -m app.cli sync-eod --year 2026
-```
-You can import another year with `--year 2025`. The dataset may omit the current month in its public snapshot. The command reports the newest date actually present and never fabricates intraday candles.
-
-## 4. Start the API
-```powershell
-uvicorn app.main:app --reload
-```
-Open:
-- http://127.0.0.1:8000/health
-- http://127.0.0.1:8000/api/v1/market/status
-- http://127.0.0.1:8000/api/v1/instruments
-- http://127.0.0.1:8000/docs
-
-Example: `http://127.0.0.1:8000/api/v1/bars/RELIANCE?limit=20`
-
-## 5. Run tests
-```powershell
-pytest -q
+.\.venv\Scripts\python.exe -m app.research.collector --limit 50
+.\.venv\Scripts\python.exe -m app.cli sync-intraday --symbol NSE:SBIN-EQ --resolution 1 --from-date 2026-12-01 --to-date 2026-12-02
+.\.venv\Scripts\python.exe -m app.cli sync-eod --year 2026
 ```
 
-## Endpoints
-| Endpoint | Purpose |
-|---|---|
-| `GET /health` | Application health |
-| `GET /api/v1/market/status` | Latest imported date and data mode |
-| `GET /api/v1/instruments` | Imported NSE symbols |
-| `GET /api/v1/bars/{symbol}` | Daily EOD bars |
+The collector uses the dashboard watchlist by default. Use --watchlist to read a file or --batch-index 1 for the next batch. Choose a subscription limit permitted by your FYERS account. The collector rejects lists over the configured limit. Rotate batches by restarting with a different watchlist. No market-wide live coverage is implied.
 
-## Current limitations
-- Daily EOD data only; no 1m/5m/15m/30m candles yet.
-- No live feed and no Groww API connected.
-- No broker order placement.
-- Historical universe membership does not imply liquidity or suitability for intraday trading.
+## Research workflow
 
-## Safety boundary
-This is a read-only research application. Future signals must include source timestamp, data freshness, rationale, stop-loss, risk/reward and explicit `NO TRADE` states for stale or insufficient data.
+Use Configuration to select a watchlist from liquid EOD instruments or enter FYERS symbols. Historical data must be fetched separately. The scanner requires fresh, complete live candles and sufficient warm-up. Setups remain WAIT until a strategy has positive walk-forward evidence. This evidence is descriptive, subject to selection bias, and does not guarantee future results.
+
+Strategy analytics runs chronological holdouts using historical intraday candles. Paper entries use current observed setups and local simulated fills. Update paper positions with completed live candles or close them at a fresh observed close. Paper positions are never sent to a broker. Risk controls use conservative cash-only sizing, projected daily stop risk and sector limits. Unknown sectors count against every sector limit.
+
+## Data and costs
+
+SQLite schema upgrades are additive. Daily, historical intraday and live candles remain separate. Five-minute live candles are derived only from observed minutes. Missing intervals are never filled. Cumulative volume across minute boundaries and interruptions is ambiguous and marked unreliable. Volume-dependent setups require reliable observations.
+
+Cost defaults are estimates for NSE intraday equity, including brokerage, STT, exchange, SEBI, IPFT, stamp duty, GST, spread and slippage. Rates can be changed in the dashboard or research API. Check current broker and exchange schedules before interpreting results. References are https://groww.in/pricing and https://www.nseindia.com/ . Fills use conservative stop-first handling for ambiguous candles.
+
+Market status uses a weekday estimate unless an override is recorded in market_sessions. Exchange holidays and special sessions require calendar overrides. Live subscription status means ticks were observed, and freshness is reported separately. Spread and sector information may be unavailable. The API does not infer actual order-book spread.
+
+## Limits
+
+The existing public EOD source may lag and is unsuitable for intraday execution. Historical FYERS coverage depends on account entitlements and available dates. The model evaluation uses purged time splits and stores research results. It is not deployed to the scanner. Walk-forward results need sufficient independent trades and paper evidence before any claim of profitability. The application cannot establish real-world profitability from synthetic tests.
+
+## API
+
+The existing EOD endpoints remain available. Research routes are under /api/v1/research and include status, watchlist, candles, indicators, regime, scanner, signals, strategies, backtests, model evaluation, paper journal, performance, risk and quality. /health reports order_execution false. Keep the service bound to localhost.
+
+## Verification and limitations
+
+See [the implementation report](docs/implementation-report.md) for test results, preserved data and remaining limitations.
